@@ -287,16 +287,27 @@
         // 지금 채우는 용지에 없으면 먼저 옮겨 붙여야 높이를 잴 수 있다
         if (node.parentNode !== st.body) st.body.appendChild(node);
         var h = node.offsetHeight + marginY(node);
+        var isTable = node.tagName === 'TABLE';
 
-        // 남은 자리에 들어가지 않으면 다음 용지로
+        // 남은 자리에 들어가지 않으면 다음 용지로 넘긴다.
+        // 표는 자리가 어느 정도 있으면 그 자리에서 나눠 용지를 비우지 않게 한다.
         if (st.used > 0 && st.used + h > desired + 2) {
+          if (isTable && desired - st.used >= 260) {
+            var p0 = splitTable(node, desired - st.used);
+            if (p0) {
+              st.used += p0.head.offsetHeight + marginY(p0.head);
+              newPage();
+              place(p0.tail);
+              return;
+            }
+          }
           newPage();
           st.body.appendChild(node);
           h = node.offsetHeight + marginY(node);
         }
 
         // 그래도 한 용지보다 큰 표는 행 단위로 나눠 이어 붙인다
-        if (node.tagName === 'TABLE' && st.used + h > desired + 2) {
+        if (isTable && st.used + h > desired + 2) {
           var avail = desired - st.used;
           if (avail < 120) { newPage(); st.body.appendChild(node); avail = desired; }
           var parts = splitTable(node, avail);
