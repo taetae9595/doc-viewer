@@ -97,25 +97,93 @@
     };
   }
 
+  // ── 화면에 그리기 — 내용 길이에 맞춘 열 너비(원본 표 모양)로 그린 뒤 화면 폭에 맞춰 축소 ──
+  var CJK = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/;
+
+  function textPx(text, bold) {
+    if (text == null) return 0;
+    text = String(text);
+    var w = 0;
+    for (var i = 0; i < text.length; i++) w += CJK.test(text.charAt(i)) ? 13 : 7;
+    return bold ? w * 1.06 : w;
+  }
+
+  function countCols(sheet) {
+    var n = sheet.widths ? sheet.widths.length : 0;
+    (sheet.rows || []).forEach(function (row) {
+      var c = 0;
+      row.forEach(function (cell) { c += Math.max(1, cell.colspan || 1); });
+      if (c > n) n = c;
+    });
+    return n;
+  }
+
+  function computeWidths(sheet) {
+    var n = countCols(sheet);
+    var need = [];
+    for (var i = 0; i < n; i++) need[i] = 0;
+    (sheet.rows || []).forEach(function (row) {
+      var ci = 0;
+      row.forEach(function (cell) {
+        var span = Math.max(1, cell.colspan || 1);
+        if (span === 1) {
+          var t = textPx(cell.text, cell.header);
+          if (t > need[ci]) need[ci] = t;
+        }
+        ci += span;
+      });
+    });
+    var out = [];
+    for (i = 0; i < n; i++) {
+      // 파일에 적힌 열 너비(글자 수)는 참고만 하고, 실제 내용 길이를 우선한다
+      var fileW = sheet.widths && sheet.widths[i] ? Math.min(40, sheet.widths[i]) * 7 : 0;
+      var w = Math.max(need[i], fileW) + 18;
+      out.push(Math.max(52, Math.min(320, Math.round(w))));
+    }
+    return out;
+  }
+
   function renderSheet(sheet, container) {
+    if (container.__ro) { try { container.__ro.disconnect(); } catch (e) {} container.__ro = null; }
     container.innerHTML = '';
+    container.classList.remove('docx', 'doc-plain');
+    container.classList.add('doc-paged', 'doc-sheet');
+
+    if (!sheet.rows || !sheet.rows.length) {
+      var empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = '이 시트에는 표시할 내용이 없습니다.';
+      container.classList.remove('doc-paged', 'doc-sheet');
+      container.appendChild(empty);
+      return;
+    }
+
+    var widths = computeWidths(sheet);
+    var idxW = 44;
+    var pageW = idxW + widths.reduce(function (a, b) { return a + b; }, 0);
+
     var wrap = document.createElement('div');
-    wrap.className = 'table-wrap';
+    wrap.className = 'page-wrap';
+    var page = document.createElement('div');
+    page.className = 'page page-sheet';
+    page.style.width = pageW + 'px';
+    page.style.fontSize = '13px';
+    page.setAttribute('data-w', String(pageW));
 
     var table = document.createElement('table');
-    var totalW = (sheet.widths || []).reduce(function (a, b) { return a + (b || 0); }, 0);
-    if (totalW > 0) {
-      var cg = document.createElement('colgroup');
-      var idxCol = document.createElement('col');
-      idxCol.style.width = '34px';
-      cg.appendChild(idxCol);
-      sheet.widths.forEach(function (w) {
-        var col = document.createElement('col');
-        col.style.width = Math.max(48, ((w || 8) / totalW) * 100).toFixed(2) + '%';
-        cg.appendChild(col);
-      });
-      table.appendChild(cg);
-    }
+    table.className = 'sheettable';
+    table.style.width = pageW + 'px';
+
+    var cg = document.createElement('colgroup');
+    var icol = document.createElement('col');
+    icol.style.width = idxW + 'px';
+    cg.appendChild(icol);
+    widths.forEach(function (w) {
+      var col = document.createElement('col');
+      col.style.width = w + 'px';
+      cg.appendChild(col);
+    });
+    table.appendChild(cg);
 
     var thead = document.createElement('thead');
     var tbody = document.createElement('tbody');
@@ -129,9 +197,9 @@
         var td = document.createElement(cell.header ? 'th' : 'td');
         if (cell.colspan > 1) td.colSpan = cell.colspan;
         if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
-        if (cell.numeric) td.className = 'num';
-        td.textContent = cell.text;
-        if (!cell.text) td.innerHTML = '&nbsp;';
+        td.className = cell.numeric ? 'num' : '';
+        if (cell.text) td.textContent = cell.text;
+        else td.innerHTML = '&nbsp;';
         tr.appendChild(td);
       });
       if (ri === 0) thead.appendChild(tr);
@@ -140,15 +208,9 @@
 
     if (thead.childNodes.length) table.appendChild(thead);
     table.appendChild(tbody);
-    wrap.appendChild(table);
+    page.appendChild(table);
+    wrap.appendChild(page);
     container.appendChild(wrap);
-
-    if (!sheet.rows.length) {
-      var empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = '이 시트에는 표시할 내용이 없습니다.';
-      container.appendChild(empty);
-    }
   }
 
   async function parse(arrayBuffer, name, ext) {

@@ -807,6 +807,132 @@ mark.find.cur { background: var(--mark-cur); color: #111; }
 
 [hidden] { display: none !important; }
 
+/* ───────────── 원본 비율(용지) 보기 — 한글·엑셀 ───────────── */
+.doc.doc-paged {
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 0 10px;
+}
+
+.page-wrap {
+  position: relative;
+  margin: 0 auto 14px;
+}
+
+.page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  transform-origin: top left;
+  background: #fff;
+  color: #111;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, .2), 0 10px 30px rgba(16, 24, 40, .08);
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.page-body { display: flow-root; }
+
+.doc-paged p {
+  margin: 0 0 .2em;
+  white-space: pre-wrap;
+  tab-size: 3;
+  -moz-tab-size: 3;
+  color: inherit;
+}
+.doc-paged p.empty { min-height: 1em; }
+.doc-paged p.al-justify { text-align: left; }
+
+.doc-paged table.celltable {
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: .3em 0 .5em;
+  font-size: 1em;
+  max-width: none;
+  color: inherit;
+}
+
+.doc-paged table.celltable th,
+.doc-paged table.celltable td {
+  border: 1px solid #8b9199;
+  padding: 2px 4px;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: break-word;
+  background-color: #fff;
+}
+
+.doc-paged table.celltable th {
+  background-color: #eef1f5;
+  font-weight: 700;
+}
+
+.doc-paged .docimg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: .2em 0;
+}
+
+/* 엑셀 */
+.doc-paged table.sheettable {
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 1em;
+  background: #fff;
+  color: #111;
+}
+
+.doc-paged table.sheettable th,
+.doc-paged table.sheettable td {
+  border: 1px solid #ccd2da;
+  padding: 3px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  background: #fff;
+  max-width: none;
+}
+
+.doc-paged table.sheettable thead th {
+  position: static;
+  background: #eef2f7;
+  font-weight: 700;
+}
+
+.doc-paged table.sheettable td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-paged table.sheettable td.idx {
+  position: static;
+  background: #f4f6f9;
+  color: #6b7480;
+  text-align: center;
+  font-size: .92em;
+}
+
+/* 확대/축소 표시(누르면 화면 폭 맞춤으로 복귀) */
+.zoom-level {
+  min-width: 46px;
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.zoom-level:active { background: var(--bg-soft); }
+
 /* ───────────── 인쇄 ───────────── */
 @media print {
   :root { --bg: #fff; --bg-elev: #fff; --text: #000; --text-soft: #444; --line: #ccc; }
@@ -826,6 +952,17 @@ mark.find.cur { background: var(--mark-cur); color: #111; }
   .slide, .pdf-page { break-inside: avoid; page-break-inside: avoid; box-shadow: none; border: 1px solid #ddd; }
   .table-wrap { overflow: visible; }
   .table-wrap table { min-width: 0; width: 100%; }
+  .doc-paged .page-wrap { width: auto !important; height: auto !important; margin: 0 0 6mm !important; }
+  .doc-paged .page {
+    position: relative !important;
+    transform: none !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
   mark.find { background: transparent; color: #000; }
   @page { margin: 12mm; }
 }

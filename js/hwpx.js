@@ -218,9 +218,11 @@
   function readTable(tblEl, ctx, depth) {
     var rowCnt = num(tblEl, 'rowCnt', 0);
     var colCnt = num(tblEl, 'colCnt', 0);
+    var tableWidthPt = num(tblEl, 'width', 0) / 100;   // HWPUNIT → pt
     var rows = [];
     var grid = [];   // grid[r][c] = true 이면 이미 채워짐
-    var widths = [];
+    var cells = [];  // 열 너비 계산용 {c, w, cs}
+    var maxCol = 0;
 
     kids(tblEl, 'tr').forEach(function (trEl, r) {
       if (!grid[r]) grid[r] = [];
@@ -256,9 +258,8 @@
           fill: fill && fill.bg ? fill.bg : null,
           header: attr(tcEl, 'header') === '1' || r === 0
         });
-        if (w && r === 0) {
-          for (var k = 0; k < colSpan; k++) widths[cc + k] = w / colSpan;
-        }
+        if (w) cells.push({ c: cc, w: w, cs: colSpan });
+        if (cc + colSpan > maxCol) maxCol = cc + colSpan;
         for (var rr = 0; rr < rowSpan; rr++) {
           if (!grid[r + rr]) grid[r + rr] = [];
           for (var ccc = 0; ccc < colSpan; ccc++) grid[r + rr][c + ccc] = true;
@@ -269,12 +270,14 @@
     });
 
     if (!rows.length) return { t: 'p', runs: [], empty: true };
+    var n = colCnt || maxCol || 1;
+    var widths = DV.solveColWidths ? DV.solveColWidths(cells, n, tableWidthPt) : [];
     return {
       t: 'table',
       rows: rows,
-      widths: widths.filter(function (x) { return x; }),
+      widths: widths,
       rowCount: rowCnt || rows.length,
-      colCount: colCnt || (widths.length || 1)
+      colCount: n
     };
   }
 
@@ -289,6 +292,24 @@
     var w = curSz ? num(curSz, 'width', 0) / 100 : 0;
     var h = curSz ? num(curSz, 'height', 0) / 100 : 0;
     return { t: 'image', src: src, width: w, height: h, alt: '문서 이미지' };
+  }
+
+  // ── 용지 설정(pagePr) ─────────────────────────────────────────
+  function readPageBox(secEl) {
+    var pp = first(secEl, 'pagePr') || descendants(secEl, 'pagePr')[0];
+    if (!pp) return null;
+    var mg = first(pp, 'margin') || descendants(pp, 'margin')[0];
+    var out = {
+      width: num(pp, 'width', 0) / 100,
+      height: num(pp, 'height', 0) / 100
+    };
+    if (mg) {
+      out.ml = num(mg, 'left', 0) / 100;
+      out.mr = num(mg, 'right', 0) / 100;
+      out.mt = num(mg, 'top', 0) / 100;
+      out.mb = num(mg, 'bottom', 0) / 100;
+    }
+    return out.width > 200 ? out : null;
   }
 
   // ── 본체 ────────────────────────────────────────────────────────
@@ -360,12 +381,14 @@
     if (!sectionNames.length) throw new Error('HWPX 본문(Contents/section*.xml)을 찾지 못했습니다.');
 
     var blocks = [];
+    var page = null;
     for (var i = 0; i < sectionNames.length; i++) {
       var secText = await readText(sectionNames[i]);
       if (!secText) continue;
       var secDoc = parseXml(secText);
       var secEl = descendants(secDoc, 'sec')[0];
       if (!secEl) continue;
+      if (!page) page = readPageBox(secEl);
       kids(secEl, 'p').forEach(function (p) {
         blocks = blocks.concat(paraBlocks(p, ctx, 0));
       });
@@ -379,6 +402,7 @@
       format: 'hwpx',
       title: title.trim(),
       blocks: blocks,
+      page: page,
       meta: { sections: sectionNames.length }
     };
   }

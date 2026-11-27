@@ -1,5 +1,5 @@
 /* 내 문서뷰어 서비스 워커 — 앱 화면만 이 기기에 캐시한다. 문서 파일은 어디에도 저장/전송하지 않는다. */
-const VERSION = 'dv-v1';
+const VERSION = 'dv-v2';
 const SHELL = [
   './',
   './index.html',

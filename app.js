@@ -29,6 +29,7 @@
     pageCount: $('page-count'),
     tabbar: $('tabbar'),
     status: $('status'),
+    fontGroup: $('font-group'),
     loading: $('loading'),
     loadingText: $('loading-text'),
     errorModal: $('error-modal'),
@@ -79,6 +80,7 @@
     } else if (S.format === 'pptx') {
       DV.renderPptx(S.model, els.doc);
     }
+    if (isPaged()) applyZoom();
     if (S.query) runSearch(S.query, true);
   }
 
@@ -458,10 +460,11 @@
     applyZoom();
     els.docScroll.scrollTop = 0;
 
-    els.doc.classList.remove('doc-plain');
+    els.doc.classList.remove('doc-plain', 'doc-paged', 'doc-sheet');
+    els.fontGroup.hidden = !(fmt === 'docx' || fmt === 'pptx');
     if (fmt === 'hwpx' || fmt === 'hwp') {
       els.doc.removeAttribute('style');
-      var base = DV.renderModel(model, els.doc);
+      DV.renderPaged(model, els.doc);
       if (!model.blocks.length) {
         els.doc.innerHTML = '<p class="empty">표시할 내용이 없습니다.</p>';
       }
@@ -473,7 +476,6 @@
       setStatus('워드 문서');
     } else if (fmt === 'sheet') {
       els.doc.removeAttribute('style');
-      els.doc.classList.add('doc-plain');
       S.sheets = model.sheets;
       S.activeSheet = 0;
       renderSheetTabs();
@@ -493,6 +495,7 @@
       await renderPdf();
       setStatus('PDF ' + model.pageCount + '페이지');
     }
+    applyZoom();
     updateZoomLabel();
   }
 
@@ -536,6 +539,7 @@
   function showSheet(i) {
     DV.renderSheet(S.sheets[i], els.doc);
     els.docScroll.scrollTop = 0;
+    applyZoom();
   }
 
   function renderSlideTabs(model) {
@@ -591,7 +595,16 @@
   });
 
   // ── 확대/글자 크기 ─────────────────────────────────────────────
+  function isPaged() { return S.format === 'hwp' || S.format === 'hwpx' || S.format === 'sheet'; }
+
   function applyZoom() {
+    // 한글·엑셀은 원본 비율로 그린 용지를 화면 폭에 맞춰 축소(확대)한다
+    if (isPaged()) {
+      els.doc.style.removeProperty('--doc-font');
+      els.doc.style.removeProperty('font-size');
+      DV.layoutPaged(els.doc, els.doc.clientWidth, S.zoom);
+      return;
+    }
     els.doc.style.setProperty('--doc-font', FONT_PX[S.fontStep] + 'px');
     els.doc.style.setProperty('--doc-zoom', S.zoom.toFixed(2));
     els.doc.style.fontSize = 'calc(' + FONT_PX[S.fontStep] + 'px * ' + S.zoom.toFixed(2) + ')';
@@ -603,14 +616,25 @@
 
   function updateZoomLabel() {
     els.zoomLevel.textContent = Math.round(S.zoom * 100) + '%';
+    els.zoomLevel.title = isPaged() ? '화면 폭에 맞춤(100%)으로 되돌리기' : '';
   }
 
   function changeZoom(delta) {
     var prev = S.zoom;
-    S.zoom = Math.min(2.5, Math.max(0.6, Math.round((S.zoom + delta) * 10) / 10));
+    var lo = isPaged() ? 0.5 : 0.6;
+    var hi = isPaged() ? 3 : 2.5;
+    S.zoom = Math.min(hi, Math.max(lo, Math.round((S.zoom + delta) * 10) / 10));
     if (S.zoom === prev) return;
+    var sc = els.docScroll;
+    var ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
     applyZoom();
     updateZoomLabel();
+    if (isPaged()) {
+      requestAnimationFrame(function () {
+        if (ratio) sc.scrollTop = ratio * sc.scrollHeight;
+      });
+      return;
+    }
     if (S.format === 'pdf') {
       var pageNum = S.pdfPage;
       showLoading('PDF를 다시 그리는 중…');
@@ -622,6 +646,22 @@
 
   $('btn-zoom-in').addEventListener('click', function () { changeZoom(0.1); });
   $('btn-zoom-out').addEventListener('click', function () { changeZoom(-0.1); });
+  els.zoomLevel.addEventListener('click', function () {
+    if (S.zoom === 1) return;
+    var sc = els.docScroll;
+    var ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
+    S.zoom = 1;
+    updateZoomLabel();
+    if (S.format === 'pdf') {
+      showLoading('PDF를 다시 그리는 중…');
+      renderPdf();
+      return;
+    }
+    applyZoom();
+    requestAnimationFrame(function () {
+      if (ratio) sc.scrollTop = ratio * sc.scrollHeight;
+    });
+  });
   $('btn-font-plus').addEventListener('click', function () {
     if (S.fontStep >= FONT_PX.length - 1) return;
     S.fontStep++;
@@ -739,6 +779,14 @@
   });
 
   // ── 시작 ───────────────────────────────────────────────────────
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (isPaged()) DV.relayoutPaged(els.doc, els.doc.clientWidth);
+    }, 160);
+  });
+
   refreshRecent();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

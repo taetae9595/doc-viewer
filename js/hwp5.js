@@ -16,13 +16,16 @@
 
   function charStyle(info, idx) {
     var cs = idx != null && idx >= 0 && info.charShapes ? info.charShapes[idx] : null;
-    if (!cs) return { bold: false, italic: false, underline: false, color: null, size: 10, shade: null };
+    if (!cs) return { bold: false, italic: false, underline: false, color: null, size: 12, shade: null };
+    // hwp.js는 글자 크기를 pt 단위로 돌려준다(1200 → 12). 혹시 HWPUNIT로 오는 경우도 100으로 나눈다.
+    var raw = cs.fontBaseSize || 1200;
+    var pt = raw > 200 ? raw / 100 : raw;
     return {
       bold: !!(cs.attr & 0x02),
       italic: !!(cs.attr & 0x01),
       underline: !!(cs.attr & 0x04),
       color: rgb(cs.color),
-      size: (cs.fontBaseSize || 1000) / 100,
+      size: pt,
       shade: null
     };
   }
@@ -103,7 +106,8 @@
 
   function tableBlock(control, info, depth) {
     var rows = [];
-    var widths = [];
+    var cells = [];
+    var maxCol = 0;
     (control.content || []).forEach(function (rowList, r) {
       var row = [];
       (rowList || []).forEach(function (list) {
@@ -111,21 +115,25 @@
         var blocks = blocksFromParagraphs(list.items || [], info, depth);
         if (!blocks.length) blocks.push({ t: 'p', runs: [], empty: true });
         var bf = info.borderFills && a.borderFillID != null ? info.borderFills[a.borderFillID] : null;
+        var cs = Math.max(1, a.colSpan || 1);
         row.push({
           blocks: blocks,
-          colSpan: Math.max(1, a.colSpan || 1),
+          colSpan: cs,
           rowSpan: Math.max(1, a.rowSpan || 1),
           fill: bf && bf.backgroundColor ? rgb(bf.backgroundColor) : null,
           header: r === 0
         });
-        if (r === 0 && a.width) {
-          var n = Math.max(1, a.colSpan || 1);
-          for (var k = 0; k < n; k++) widths[r === 0 ? (a.column + k) : k] = a.width / 100 / n;
+        if (a.width) {
+          var col = Math.max(0, a.column || 0);
+          cells.push({ c: col, w: a.width / 100, cs: cs });
+          if (col + cs > maxCol) maxCol = col + cs;
         }
       });
       rows.push(row);
     });
-    return { t: 'table', rows: rows, widths: widths.filter(function (x) { return x; }), rowCount: control.rowCount, colCount: control.columnCount };
+    var n = control.columnCount || maxCol || 1;
+    var widths = DV.solveColWidths ? DV.solveColWidths(cells, n, (control.width || 0) / 100) : [];
+    return { t: 'table', rows: rows, widths: widths, rowCount: control.rowCount, colCount: n };
   }
 
   function pictureBlock(control, info) {
@@ -178,8 +186,19 @@
 
     var info = doc.info || {};
     var blocks = [];
+    var page = null;
     (doc.sections || []).forEach(function (section, si) {
       if (si > 0) blocks.push({ t: 'pagebreak' });
+      if (!page && section && section.width) {
+        page = {
+          width: section.width / 100,
+          height: section.height / 100,
+          ml: (section.paddingLeft || 0) / 100,
+          mr: (section.paddingRight || 0) / 100,
+          mt: (section.paddingTop || 0) / 100,
+          mb: (section.paddingBottom || 0) / 100
+        };
+      }
       blocks = blocks.concat(blocksFromParagraphs(section.content || [], info, 0));
     });
 
@@ -188,6 +207,7 @@
       format: 'hwp',
       title: '',
       blocks: blocks,
+      page: page,
       meta: {
         version: [version.major, version.minor, version.build, version.revision].filter(function (x) { return x != null; }).join('.'),
         sections: (doc.sections || []).length

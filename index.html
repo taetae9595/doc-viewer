@@ -9,7 +9,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
 
@@ -76,13 +76,13 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
         <span>찾기</span>
       </button>
-      <div class="tool-group" role="group" aria-label="글자 크기">
+      <div class="tool-group" role="group" aria-label="글자 크기" id="font-group">
         <button class="tool sq" id="btn-font-minus" aria-label="글자 작게">가<span class="tiny">−</span></button>
         <button class="tool sq" id="btn-font-plus" aria-label="글자 크게">가<span class="tiny">+</span></button>
       </div>
       <div class="tool-group" role="group" aria-label="확대 축소">
         <button class="tool sq" id="btn-zoom-out" aria-label="축소">−</button>
-        <span class="zoom-level" id="zoom-level">100%</span>
+        <button class="zoom-level" id="zoom-level" type="button" aria-label="화면 폭에 맞춤으로 되돌리기">100%</button>
         <button class="tool sq" id="btn-zoom-in" aria-label="확대">+</button>
       </div>
       <button class="tool" id="btn-print" aria-label="인쇄 또는 PDF로 저장">
@@ -150,13 +150,13 @@
 <script src="./vendor/xlsx.full.min.js"></script>
 <script src="./vendor/mammoth.browser.min.js"></script>
 <script src="./vendor/pdfjs/pdf.min.js"></script>
-<script src="./js/hwpx.js"></script>
-<script src="./js/hwp5.js"></script>
-<script src="./js/sheet.js"></script>
+<script src="./js/hwpx.js?v=3"></script>
+<script src="./js/hwp5.js?v=3"></script>
+<script src="./js/sheet.js?v=3"></script>
 <script src="./js/word.js"></script>
 <script src="./js/pptx.js"></script>
 <script src="./js/pdfview.js"></script>
-<script src="./js/render.js"></script>
-<script src="./app.js"></script>
+<script src="./js/render.js?v=3"></script>
+<script src="./app.js?v=3"></script>
 </body>
 </html>

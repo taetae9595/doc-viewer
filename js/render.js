@@ -1,61 +1,15 @@
-/* 공통 문서 모델 → DOM 렌더링, 문서 내 검색 */
+/* 공통 문서 모델 → DOM 렌더링(원본 용지 비율 보기), 문서 내 검색 */
 (function () {
   'use strict';
 
   var DV = window.DV = window.DV || {};
 
+  // 1pt = 4/3px (96dpi). 한글 문서의 글자 크기·표 너비는 pt 단위이므로
+  // 이 비율로 화면 px로 옮기면 A4(595pt = 794px) 원본 비율이 그대로 나온다.
+  var PT2PX = 4 / 3;
 
-  // ── 색 보정: 어두운 테마에서는 어두운 글자색을 밝게, 밝은 배경은 어둡게 ──
-  function parseColor(v) {
-    if (!v) return null;
-    var m = /^rgb\((\d+)[,\s]+(\d+)[,\s]+(\d+)\)$/.exec(v);
-    if (m) return [+m[1], +m[2], +m[3]];
-    m = /^#([0-9a-f]{6})$/i.exec(v);
-    if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
-    m = /^#([0-9a-f]{3})$/i.exec(v);
-    if (m) return [parseInt(m[1][0] + m[1][0], 16), parseInt(m[1][1] + m[1][1], 16), parseInt(m[1][2] + m[1][2], 16)];
-    return null;
-  }
-
-  function rgbToHsl(r, g, b) {
-    r /= 255; g /= 255; b /= 255;
-    var max = Math.max(r, g, b), min = Math.min(r, g, b);
-    var h = 0, s = 0, l = (max + min) / 2;
-    if (max !== min) {
-      var d = max - min;
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-      else if (max === g) h = ((b - r) / d + 2) / 6;
-      else h = ((r - g) / d + 4) / 6;
-    }
-    return [h * 360, s, l];
-  }
-
-  function hslToCss(h, s, l) {
-    return 'hsl(' + Math.round(h) + ' ' + Math.round(s * 100) + '% ' + Math.round(l * 100) + '%)';
-  }
-
-  function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
-
-  DV.themeColor = function (color) {
-    if (!color || !isDark()) return color;
-    var rgb = parseColor(color);
-    if (!rgb) return color;
-    var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
-    if (hsl[2] >= 0.55) return color;             // 이미 밝은 색은 그대로
-    if (hsl[1] < 0.12) return 'hsl(215 14% 87%)'; // 거의 무채색(검정 계열)은 본문 글자색으로
-    var l = 0.58 + hsl[2] * 0.5;                  // 어두운 유채색은 같은 색조로 밝게
-    return hslToCss(hsl[0], Math.min(1, hsl[1] * 0.85), Math.min(0.82, l));
-  };
-
-  DV.themeFill = function (fill) {
-    if (!fill || !isDark()) return fill;
-    var rgb = parseColor(fill);
-    if (!rgb) return fill;
-    var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
-    if (hsl[2] < 0.45) return fill;               // 어두운 채우기는 그대로
-    return hslToCss(hsl[0], Math.min(0.4, hsl[1] * 0.5), 0.22);
-  };
+  // 한글 문서에 용지 정보가 없을 때 쓰는 A4 기본값(pt)
+  var A4 = { width: 595.28, height: 841.89, ml: 56.69, mr: 56.69, mt: 42.52, mb: 42.52 };
 
   function el(tag, cls) {
     var e = document.createElement(tag);
@@ -79,6 +33,68 @@
     return sizes[Math.floor(sizes.length / 2)] || 10;
   }
 
+  // 문서에 적힌 용지 크기·여백(pt) → 화면 px
+  function pageBox(model) {
+    var p = (model && model.page) || {};
+    var w = p.width && p.width > 200 ? p.width : A4.width;
+    var h = p.height && p.height > 200 ? p.height : A4.height;
+    var ml = p.ml != null && p.ml >= 0 ? p.ml : A4.ml;
+    var mr = p.mr != null && p.mr >= 0 ? p.mr : A4.mr;
+    var mt = p.mt != null && p.mt >= 0 ? p.mt : A4.mt;
+    var mb = p.mb != null && p.mb >= 0 ? p.mb : A4.mb;
+    if (ml + mr > w * 0.7) { ml = A4.ml; mr = A4.mr; }
+    if (mt + mb > h * 0.7) { mt = A4.mt; mb = A4.mt; }
+    return {
+      width: w * PT2PX,
+      height: h * PT2PX,
+      ml: ml * PT2PX, mr: mr * PT2PX, mt: mt * PT2PX, mb: mb * PT2PX,
+      content: (w - ml - mr) * PT2PX
+    };
+  }
+
+  // ── 표 열 너비 계산 ───────────────────────────────────────────────
+  // cells: [{c: 열번호, w: 셀 너비(pt), cs: 열 병합 수}]
+  // 병합된 셀은 1/병합수² 가중치로 나눠 반영하고, 마지막에 표 전체 너비에 맞춘다.
+  DV.solveColWidths = function (cells, colCount, totalPt) {
+    if (!cells || !cells.length) return [];
+    var sum = [], wsum = [], maxCol = 0;
+    cells.forEach(function (c) {
+      var span = Math.max(1, c.cs || 1);
+      var w = c.w || 0;
+      if (!w || w < 0) return;
+      var col = Math.max(0, c.c || 0);
+      var per = w / span;
+      var weight = 1 / (span * span);
+      for (var k = 0; k < span; k++) {
+        var i = col + k;
+        sum[i] = (sum[i] || 0) + per * weight;
+        wsum[i] = (wsum[i] || 0) + weight;
+      }
+      if (col + span > maxCol) maxCol = col + span;
+    });
+    var n = Math.max(colCount || 0, maxCol);
+    if (!n) return [];
+    var out = new Array(n);
+    var known = 0, knownN = 0;
+    for (var i = 0; i < n; i++) {
+      if (wsum[i]) { out[i] = sum[i] / wsum[i]; known += out[i]; knownN++; }
+      else out[i] = 0;
+    }
+    if (!knownN) return [];
+    var avg = known / knownN;
+    var total = 0;
+    for (i = 0; i < n; i++) {
+      if (!out[i]) out[i] = avg * 0.8;   // 폭 정보가 없는 열은 조금 좁게
+      total += out[i];
+    }
+    if (!total) return [];
+    var target = totalPt && totalPt > 0 ? totalPt : total;
+    var k = target / total;
+    for (i = 0; i < n; i++) out[i] = out[i] * k;
+    return out;
+  };
+
+  // ── 본문 렌더링 ───────────────────────────────────────────────────
   function renderRuns(p, runs, base) {
     runs.forEach(function (r) {
       if (!r.text) return;
@@ -87,9 +103,8 @@
       if (r.bold) span.style.fontWeight = '700';
       if (r.italic) span.style.fontStyle = 'italic';
       if (r.underline) span.style.textDecoration = 'underline';
-      var fg = DV.themeColor(r.color);
-      if (fg && fg !== 'rgb(0,0,0)' && fg !== '#000000') span.style.color = fg;
-      if (r.shade) span.style.backgroundColor = DV.themeFill(r.shade);
+      if (r.color && r.color !== 'rgb(0,0,0)' && r.color !== '#000000') span.style.color = r.color;
+      if (r.shade) span.style.backgroundColor = r.shade;
       if (Math.abs(size - 1) > 0.02) span.style.fontSize = size.toFixed(3) + 'em';
       span.textContent = r.text;
       p.appendChild(span);
@@ -97,20 +112,25 @@
   }
 
   function renderTable(block, base) {
-    var wrap = el('div', 'table-wrap');
-    var table = el('table');
-    var colCount = block.colCount || 0;
+    var table = el('table', 'celltable');
+    var widths = block.widths || [];
+    var colCount = block.colCount || widths.length || 0;
 
-    if (block.widths && block.widths.length) {
+    if (widths.length) {
       var cg = el('colgroup');
-      block.widths.forEach(function (w) {
+      var total = 0;
+      widths.forEach(function (w) {
+        var px = Math.max(8, (w || 0) * PT2PX);
         var col = el('col');
-        // 문서에 적힌 열 너비(pt → px). 좁아도 글자가 세로로 쪼개지지 않게 최소 폭을 준다.
-        col.style.width = Math.max(52, Math.round(w * 1.333)) + 'px';
+        col.style.width = px.toFixed(2) + 'px';
         cg.appendChild(col);
+        total += px;
       });
       table.appendChild(cg);
-      table.className = 'celltable';
+      // 원본에서 표가 차지하던 폭 그대로 (화면 폭에 맞춰 늘리지 않는다)
+      table.style.width = total.toFixed(2) + 'px';
+    } else {
+      table.style.width = '100%';
     }
 
     var tbody = el('tbody');
@@ -120,111 +140,263 @@
         var td = el(cell.header && ri === 0 ? 'th' : 'td');
         if (cell.colSpan > 1) td.colSpan = cell.colSpan;
         if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
-        if (cell.fill) td.style.backgroundColor = DV.themeFill(cell.fill);
+        if (cell.fill) td.style.backgroundColor = cell.fill;
         var inner = el('div');
-        renderBlocks(cell.blocks || [], inner, base, true);
+        renderBlocks(cell.blocks || [], inner, base || 10, true);
         td.appendChild(inner);
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
-    wrap.appendChild(table);
     if (colCount) table.setAttribute('data-cols', String(colCount));
-    return wrap;
+    return table;
   }
 
   function renderBlocks(blocks, container, base, inCell) {
-    var paraBuffer = null;
-
-    function flushPara() {
-      if (!paraBuffer) return;
-      container.appendChild(paraBuffer);
-      paraBuffer = null;
-    }
-
     blocks.forEach(function (b) {
       if (b.t === 'p') {
         var p = el('p');
-        if (b.empty) {
-          p.className = 'empty';
-          p.appendChild(document.createElement('br'));
-        }
+        if (b.empty) p.className = 'empty';
         if (b.align === 'justify') p.className = (p.className ? p.className + ' ' : '') + 'al-justify';
         else if (b.align) p.style.textAlign = b.align;
-        if (b.indent) p.style.paddingLeft = Math.min(48, b.indent * 0.6).toFixed(1) + 'px';
+        if (b.indent) p.style.paddingLeft = Math.min(48, b.indent * 0.75).toFixed(1) + 'px';
         renderRuns(p, b.runs || [], base);
         if (b.empty && !p.childNodes.length) p.appendChild(document.createElement('br'));
         container.appendChild(p);
       } else if (b.t === 'table') {
-        container.appendChild(renderTable(b, base));
+        // 셀 안에 들어가는 표는 셀 폭에 맞춘다
+        var t = renderTable(b, base);
+        if (inCell) {
+          t.style.tableLayout = 'fixed';
+          t.style.width = '100%';
+        }
+        container.appendChild(t);
       } else if (b.t === 'image') {
-        var fig = el('div');
+        var fig = el('div', 'docfig');
         var img = el('img', 'docimg');
         img.src = b.src;
         img.alt = b.alt || '문서 이미지';
         img.loading = 'eager';
         img.decoding = 'async';
-        if (b.width && b.height) {
-          // 원본 크기를 미리 잡아 두어 이미지가 늦게 떠도 화면이 밀리지 않게 한다
-          img.style.aspectRatio = b.width + ' / ' + b.height;
-          var px = b.width * 1.333;
-          if (px > 0 && px < 760) img.style.width = px.toFixed(0) + 'px';
-          img.style.maxWidth = '100%';
-          img.style.height = 'auto';
-        } else if (b.width) {
-          var px2 = b.width * 1.333;
-          if (px2 > 0 && px2 < 760) img.style.width = px2.toFixed(0) + 'px';
-          img.style.maxWidth = '100%';
+        if (b.width && b.width > 0) {
+          img.style.width = (b.width * PT2PX).toFixed(0) + 'px';
+          if (b.height && b.height > 0) img.style.aspectRatio = b.width + ' / ' + b.height;
         }
+        img.style.maxWidth = '100%';
+        img.style.height = 'auto';
         fig.appendChild(img);
         container.appendChild(fig);
-      } else if (b.t === 'pagebreak') {
-        var hr = el('div');
-        hr.style.cssText = 'border-top:2px dashed var(--line);margin:18px 0;';
-        container.appendChild(hr);
       }
     });
-    flushPara();
   }
 
-  // 표가 화면보다 조금 넓으면 비율을 유지한 채 화면 폭에 맞추고,
-  // 훨씬 넓으면 가로 스크롤로 둔다.
-  function fitTables(container) {
-    var baseAvail = container.clientWidth;
-    if (!baseAvail) return;
-    var tables = container.querySelectorAll('table.celltable');
-    Array.prototype.forEach.call(tables, function (t) {
-      var cols = t.querySelectorAll('col');
-      if (!cols.length) return;
-      var total = 0;
-      Array.prototype.forEach.call(cols, function (c) { total += parseFloat(c.style.width) || 0; });
-      if (!total) return;
-      var wrap = t.parentElement;
-      var hostCell = t.closest('td, th');
-      var avail = hostCell ? Math.max(120, hostCell.clientWidth - 6) : baseAvail;
-      // 열이 너무 많아 화면 폭에 맞추면 글자가 세로로 쪼개지는 경우에만 가로 스크롤
-      var perCol = avail / cols.length;
-      if (!hostCell && perCol < 48) {
-        t.classList.add('wide');
-        if (wrap) wrap.classList.add('wide');
+  function splitPages(blocks) {
+    var groups = [[]];
+    (blocks || []).forEach(function (b) {
+      if (b.t === 'pagebreak') {
+        if (groups[groups.length - 1].length) groups.push([]);
         return;
       }
-      Array.prototype.forEach.call(cols, function (c) {
-        c.style.width = ((parseFloat(c.style.width) || 0) / total * 100).toFixed(2) + '%';
-      });
-      t.style.width = '100%';
+      groups[groups.length - 1].push(b);
+    });
+    return groups.filter(function (g) { return g.length; });
+  }
+
+  // ── 용지(페이지) 만들기 ───────────────────────────────────────────
+  function makePage(proto) {
+    var page = el('div', proto ? proto.className : 'page');
+    if (proto) page.setAttribute('style', proto.getAttribute('style') || '');
+    if (proto && proto.getAttribute('data-w')) page.setAttribute('data-w', proto.getAttribute('data-w'));
+    var body = el('div', 'page-body');
+    page.appendChild(body);
+    return page;
+  }
+
+  function marginY(node) {
+    var st = getComputedStyle(node);
+    return (parseFloat(st.marginTop) || 0) + (parseFloat(st.marginBottom) || 0);
+  }
+
+  // 표를 용지 높이에 맞춰 나눈다. rowSpan이 경계를 넘지 않도록 자를 행을 당긴다.
+  function splitTable(table, avail) {
+    var rows = Array.prototype.filter.call(table.querySelectorAll('tr'), function (tr) {
+      return tr.closest('table') === table;
+    });
+    if (rows.length < 3) return null;
+
+    // 첫 행이 머리글(모두 th)이고 rowSpan이 없으면 이어지는 쪽에도 머리글을 다시 보여 준다
+    var first = rows[0];
+    var headerRepeat = rows.length > 4 && first && first.children.length &&
+      Array.prototype.every.call(first.children, function (x) { return x.tagName === 'TH' && (x.rowSpan || 1) === 1; });
+
+    var used = 0, k = -1;
+    for (var i = 0; i < rows.length; i++) {
+      var h = rows[i].offsetHeight;
+      if (used + h > avail) { k = i; break; }
+      used += h;
+    }
+    if (k <= 0) return null;
+
+    // 경계를 넘는 rowSpan 셀이 있으면 그 셀이 시작하는 행 앞에서 자른다
+    for (i = 0; i < k; i++) {
+      var cells = rows[i].children;
+      for (var c = 0; c < cells.length; c++) {
+        var rs = cells[c].rowSpan || 1;
+        if (rs > 1 && i + rs > k) { k = i; c = cells.length; }
+      }
+      if (k <= i) break;
+    }
+    if (k <= 0 || k >= rows.length) return null;
+    // 머리글을 다시 넣으면 나뉜 쪽이 줄지 않을 수 있으니, 그때는 머리글 반복을 포기한다
+    if (headerRepeat && k < 2) headerRepeat = false;
+
+    var cg = table.querySelector('colgroup');
+    var tail = table.cloneNode(false);
+    if (cg) tail.appendChild(cg.cloneNode(true));
+
+    var tb2 = el('tbody');
+    if (headerRepeat) tb2.appendChild(first.cloneNode(true));
+    for (var j = k; j < rows.length; j++) tb2.appendChild(rows[j]);
+    tail.appendChild(tb2);
+    return { head: table, tail: tail };   // 앞부분 행은 원래 표에 그대로 남는다
+  }
+
+  // 한 용지 높이를 넘으면 다음 용지로 내용을 넘긴다(원본처럼 여러 장으로 보이게)
+  function paginate(container, desired) {
+    if (!(desired > 200)) return;
+    var wraps = Array.prototype.slice.call(container.querySelectorAll('.page-wrap'));
+    wraps.forEach(function (wrap) {
+      var page = wrap.firstElementChild;
+      if (!page) return;
+      var body = page.querySelector('.page-body');
+      if (!body) return;
+      var st = { wrap: wrap, body: body, used: 0 };
+
+      function newPage() {
+        var npage = makePage(page);
+        var nwrap = el('div', 'page-wrap');
+        nwrap.appendChild(npage);
+        st.wrap.parentNode.insertBefore(nwrap, st.wrap.nextSibling);
+        st.wrap = nwrap;
+        st.body = npage.querySelector('.page-body');
+        st.used = 0;
+      }
+
+      function place(node) {
+        // 지금 채우는 용지에 없으면 먼저 옮겨 붙여야 높이를 잴 수 있다
+        if (node.parentNode !== st.body) st.body.appendChild(node);
+        var h = node.offsetHeight + marginY(node);
+
+        // 남은 자리에 들어가지 않으면 다음 용지로
+        if (st.used > 0 && st.used + h > desired + 2) {
+          newPage();
+          st.body.appendChild(node);
+          h = node.offsetHeight + marginY(node);
+        }
+
+        // 그래도 한 용지보다 큰 표는 행 단위로 나눠 이어 붙인다
+        if (node.tagName === 'TABLE' && st.used + h > desired + 2) {
+          var avail = desired - st.used;
+          if (avail < 120) { newPage(); st.body.appendChild(node); avail = desired; }
+          var parts = splitTable(node, avail);
+          if (parts) {
+            st.used += parts.head.offsetHeight + marginY(parts.head);
+            newPage();
+            place(parts.tail);
+            return;
+          }
+        }
+        st.used += h;
+      }
+
+      Array.prototype.slice.call(body.children).forEach(place);
     });
   }
 
-  DV.renderModel = function (model, container) {
+  DV.renderPaged = function (model, container) {
+    if (container.__ro) { try { container.__ro.disconnect(); } catch (e) {} container.__ro = null; }
     container.innerHTML = '';
-    container.classList.remove('docx');
+    container.classList.remove('docx', 'doc-plain');
+    container.classList.add('doc-paged');
+
     var base = medianSize(model);
-    renderBlocks(model.blocks || [], container, base, false);
-    fitTables(container);
-    // 이미지 로딩 후 검색 하이라이트 크기 재계산 등은 생략
+    var box = pageBox(model);
+    var blocks = model.blocks || [];
+
+    // 본문보다 넓은 표가 있으면 용지를 그만큼 넓혀 표 모양이 찌그러지지 않게 한다
+    var maxTable = 0;
+    blocks.forEach(function (b) {
+      if (b.t === 'table' && b.widths && b.widths.length) {
+        var w = 0;
+        b.widths.forEach(function (x) { w += (x || 0) * PT2PX; });
+        if (w > maxTable) maxTable = w;
+      }
+    });
+    var contentW = Math.max(box.content, maxTable);
+    var pageW = contentW + box.ml + box.mr;
+
+    splitPages(blocks).forEach(function (list) {
+      var wrap = el('div', 'page-wrap');
+      var page = el('div', 'page');
+      page.style.width = pageW.toFixed(2) + 'px';
+      page.style.minHeight = box.height.toFixed(2) + 'px';
+      page.style.padding = box.mt.toFixed(2) + 'px ' + box.mr.toFixed(2) + 'px ' +
+        box.mb.toFixed(2) + 'px ' + box.ml.toFixed(2) + 'px';
+      page.style.fontSize = (base * PT2PX).toFixed(2) + 'px';
+      page.setAttribute('data-w', pageW.toFixed(2));
+      var body = el('div', 'page-body');
+      renderBlocks(list, body, base, false);
+      page.appendChild(body);
+      wrap.appendChild(page);
+      container.appendChild(wrap);
+    });
+
+    paginate(container, box.height - box.mt - box.mb);
     return base;
+  };
+
+  DV.renderModel = DV.renderPaged;
+
+  // ── 화면 폭에 맞춰 비율 유지 축소(fit) + 확대 ──────────────────────
+  // zoom 1 = 폰 화면 폭에 꼭 맞춤. 1보다 크면 확대되어 가로·세로로 스크롤.
+  DV.layoutPaged = function (container, avail, zoom) {
+    var wraps = container.querySelectorAll('.page-wrap');
+    if (!wraps.length) return;
+    var a = Math.max(120, (avail || 320) - 2);
+    var z = zoom || 1;
+    Array.prototype.forEach.call(wraps, function (wrap) {
+      var page = wrap.firstElementChild;
+      if (!page) return;
+      var w = parseFloat(page.getAttribute('data-w')) || page.offsetWidth || 794;
+      var h = page.offsetHeight || 1;
+      var fit = Math.min(1, a / w);
+      var s = fit * z;
+      page.style.transform = 'scale(' + s.toFixed(5) + ')';
+      wrap.style.width = Math.max(1, Math.round(w * s)) + 'px';
+      wrap.style.height = Math.max(1, Math.round(h * s)) + 'px';
+    });
+    container.__layout = { avail: avail, zoom: z };
+
+    if (!container.__ro && window.ResizeObserver) {
+      var pending = false;
+      var ro = new ResizeObserver(function () {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(function () {
+          pending = false;
+          var args = container.__layout;
+          if (args) DV.layoutPaged(container, args.avail, args.zoom);
+        });
+      });
+      Array.prototype.forEach.call(container.querySelectorAll('.page'), function (p) { ro.observe(p); });
+      container.__ro = ro;
+    }
+  };
+
+  DV.relayoutPaged = function (container, avail) {
+    var args = container.__layout || {};
+    DV.layoutPaged(container, avail != null ? avail : args.avail, args.zoom || 1);
   };
 
   // ── 검색 ────────────────────────────────────────────────────────
@@ -289,7 +461,6 @@
     if (!m) return;
     for (var i = 0; i < marks.length; i++) marks[i].classList.remove('cur');
     m.classList.add('cur');
-    // 문서 스크롤 영역 안에서 해당 위치를 가운데로 옮긴다
     var scroller = m.parentNode;
     while (scroller && scroller.nodeType === 1) {
       var st = getComputedStyle(scroller);
