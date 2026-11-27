@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4e79">
+<meta name="description" content="한글(hwp·hwpx), PDF, 엑셀, 워드, PPT를 광고 없이 내 폰 안에서만 여는 문서 뷰어">
+<title>내 문서뷰어</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<header class="appbar">
+  <button class="icon-btn" id="btn-back" aria-label="뒤로" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <div class="appbar-title">
+    <h1 id="app-title">내 문서뷰어</h1>
+    <p id="app-sub">광고 없음 · 서버 전송 없이 내 폰 안에서만 열립니다</p>
+  </div>
+  <button class="icon-btn" id="btn-theme" aria-label="다크 모드 전환">
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="ico-moon"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 108.9 10.9 10 10 0 011.6-.4z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="ico-sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.6M12 19.4V22M2 12h2.6M19.4 12H22M4.9 4.9l1.9 1.9M17.2 17.2l1.9 1.9M19.1 4.9l-1.9 1.9M6.8 17.2l-1.9 1.9"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- ───────────── 홈 ───────────── -->
+  <section id="home" class="home">
+    <div class="badges" aria-label="지원 형식">
+      <span class="badge b-hwp">HWP·HWPX</span>
+      <span class="badge b-pdf">PDF</span>
+      <span class="badge b-xls">엑셀</span>
+      <span class="badge b-doc">워드</span>
+      <span class="badge b-ppt">PPT</span>
+    </div>
+
+    <label class="picker" id="picker">
+      <input type="file" id="file-input" accept=".hwp,.hwpx,.pdf,.xlsx,.xls,.csv,.docx,.pptx">
+      <span class="picker-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3.5A2.5 2.5 0 006.5 21h11a2.5 2.5 0 002.5-2.5V15"/></svg>
+      </span>
+      <span class="picker-label">문서 열기</span>
+      <span class="picker-hint">한글 · PDF · 엑셀 · 워드 · PPT</span>
+    </label>
+
+    <p class="drop-hint" id="drop-hint">PC에서는 파일을 화면에 끌어다 놓아도 됩니다.</p>
+
+    <div class="recent-head">
+      <h2>최근 연 파일</h2>
+      <div class="recent-actions">
+        <label class="toggle-inline" title="최근 파일에 문서 내용을 함께 저장합니다(이 기기에만)">
+          <input type="checkbox" id="save-content" checked>
+          <span>내용 저장</span>
+        </label>
+        <button class="text-btn" id="btn-clear-recent" hidden>전체 삭제</button>
+      </div>
+    </div>
+    <ul class="recent-list" id="recent-list"></ul>
+    <p class="empty-recent" id="empty-recent">아직 연 문서가 없습니다. 위 버튼을 눌러 첫 문서를 열어 보세요.</p>
+
+    <p class="privacy-note">
+      <strong>광고 0개 · 서버 전송 0개.</strong> 문서는 이 브라우저 안에서만 열리고, 최근 파일도 이 기기에만 저장됩니다.
+    </p>
+  </section>
+
+  <!-- ───────────── 뷰어 ───────────── -->
+  <section id="viewer" class="viewer" hidden>
+    <div class="doc-meta" id="doc-meta"></div>
+
+    <div class="toolbar" id="toolbar">
+      <button class="tool" id="btn-search" aria-label="문서 내 검색">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+        <span>찾기</span>
+      </button>
+      <div class="tool-group" role="group" aria-label="글자 크기">
+        <button class="tool sq" id="btn-font-minus" aria-label="글자 작게">가<span class="tiny">−</span></button>
+        <button class="tool sq" id="btn-font-plus" aria-label="글자 크게">가<span class="tiny">+</span></button>
+      </div>
+      <div class="tool-group" role="group" aria-label="확대 축소">
+        <button class="tool sq" id="btn-zoom-out" aria-label="축소">−</button>
+        <span class="zoom-level" id="zoom-level">100%</span>
+        <button class="tool sq" id="btn-zoom-in" aria-label="확대">+</button>
+      </div>
+      <button class="tool" id="btn-print" aria-label="인쇄 또는 PDF로 저장">
+        <svg viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><path d="M5 9h14a2 2 0 012 2v5h-4v4H7v-4H3v-5a2 2 0 012-2z"/></svg>
+        <span>인쇄</span>
+      </button>
+    </div>
+
+    <div class="searchbar" id="searchbar" hidden>
+      <input type="search" id="search-input" placeholder="문서에서 찾을 단어" autocomplete="off">
+      <span class="search-count" id="search-count">0/0</span>
+      <button class="icon-btn" id="btn-search-prev" aria-label="이전 결과">
+        <svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-search-next" aria-label="다음 결과">
+        <svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-search-close" aria-label="검색 닫기">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <!-- PDF 페이지 이동 -->
+    <div class="pagebar" id="pagebar" hidden>
+      <button class="icon-btn" id="btn-page-prev" aria-label="이전 페이지">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <span class="page-count" id="page-count">1 / 1</span>
+      <button class="icon-btn" id="btn-page-next" aria-label="다음 페이지">
+        <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <!-- 엑셀 시트 탭 / PPTX 슬라이드 이동 -->
+    <div class="tabbar" id="tabbar" hidden></div>
+
+    <div class="doc-scroll" id="doc-scroll">
+      <div class="doc" id="doc" tabindex="0"></div>
+    </div>
+
+    <div class="status" id="status" hidden></div>
+  </section>
+</main>
+
+<!-- 로딩 -->
+<div class="overlay" id="loading" hidden>
+  <div class="spinner" aria-hidden="true"></div>
+  <p id="loading-text">문서를 여는 중…</p>
+</div>
+
+<!-- 오류 안내 -->
+<div class="modal" id="error-modal" hidden role="dialog" aria-modal="true" aria-labelledby="error-title">
+  <div class="modal-box">
+    <h2 id="error-title">문서를 열 수 없습니다</h2>
+    <p id="error-body"></p>
+    <div class="modal-actions">
+      <button class="btn primary" id="btn-error-ok">확인</button>
+    </div>
+  </div>
+</div>
+
+<script src="./vendor/jszip.min.js"></script>
+<script src="./vendor/pako.min.js"></script>
+<script src="./vendor/hwp.js"></script>
+<script src="./vendor/xlsx.full.min.js"></script>
+<script src="./vendor/mammoth.browser.min.js"></script>
+<script src="./vendor/pdfjs/pdf.min.js"></script>
+<script src="./js/hwpx.js"></script>
+<script src="./js/hwp5.js"></script>
+<script src="./js/sheet.js"></script>
+<script src="./js/word.js"></script>
+<script src="./js/pptx.js"></script>
+<script src="./js/pdfview.js"></script>
+<script src="./js/render.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

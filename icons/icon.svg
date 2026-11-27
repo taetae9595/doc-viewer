@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="내 문서뷰어">
+  <rect width="512" height="512" rx="112" fill="#1f4e79"/>
+  <path d="M148 77h150l66 66v292H148z" fill="#ffffff"/>
+  <path d="M298 77l66 66h-66z" fill="#d6e2ee"/>
+  <rect x="182" y="200" width="148" height="17" rx="8" fill="#96aabe"/>
+  <rect x="182" y="246" width="124" height="17" rx="8" fill="#96aabe"/>
+  <rect x="182" y="292" width="100" height="17" rx="8" fill="#96aabe"/>
+  <text x="266" y="392" text-anchor="middle" font-family="'Pretendard','Malgun Gothic',sans-serif" font-size="86" font-weight="700" fill="#1f4e79">한</text>
+</svg>
